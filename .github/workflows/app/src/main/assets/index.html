@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Horsligne — lecteur musical</title>
+<meta name="theme-color" content="#11131a">
+<style>
+:root{color-scheme:dark;--bg:#101117;--panel:#1a1c26;--muted:#a5a8b7;--accent:#a78bfa;--line:#303341}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 15% 0%,#282044 0,transparent 35%),var(--bg);color:#f7f7fb;font:15px system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+main{width:min(900px,100%);margin:auto;padding:28px 18px 50px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(28px,5vw,42px);margin:0;letter-spacing:-1.5px}.sub{color:var(--muted);margin:6px 0 24px}
+.panel{background:#1a1c26eF;border:1px solid var(--line);border-radius:20px;padding:18px;margin:16px 0}
+.actions{display:flex;gap:10px;flex-wrap:wrap}.btn{border:0;border-radius:12px;padding:12px 16px;font-weight:700;cursor:pointer;background:var(--accent);color:#171321}.btn.secondary{background:#303341;color:#f7f7fb}.btn:focus-visible,input:focus-visible{outline:2px solid white;outline-offset:3px}
+#files{display:none}.hint,.status{font-size:13px;color:var(--muted);line-height:1.5}.status{margin-top:10px}
+input[type=search]{width:100%;margin:12px 0;padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:#11131a;color:white;font:inherit}
+.tracklist{display:grid;gap:8px}.track{display:flex;align-items:center;gap:12px;padding:12px;border-radius:13px;background:#222430;border:1px solid transparent}
+.track.active{border-color:var(--accent);background:#29253a}.trackinfo{min-width:0;flex:1}.trackname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650}.trackmeta{font-size:12px;color:var(--muted);margin-top:3px}
+.small{background:#373949;color:white;border:0;border-radius:9px;padding:8px 11px;cursor:pointer}.delete{background:#422b35}
+.empty{text-align:center;padding:30px 12px;color:var(--muted)}
+.player{position:sticky;bottom:10px;background:#20212df5;backdrop-filter:blur(16px);border:1px solid #444052;border-radius:20px;padding:16px;margin-top:18px;box-shadow:0 12px 40px #0008}
+.now{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.controls{display:flex;align-items:center;justify-content:center;gap:18px;margin:12px}.play{width:48px;height:48px;border-radius:50%;font-size:18px}
+.timeline{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:12px}input[type=range]{accent-color:var(--accent);min-width:0;flex:1}
+.footer{color:var(--muted);font-size:12px;text-align:center;margin-top:22px}
+</style>
+</head>
+<body>
+<main>
+ <div class="top"><div><h1>Horsligne<span style="color:#a78bfa">.</span></h1><div class="sub">Ta musique. Dans ta bibliothèque. Même sans Wi-Fi.</div></div><div class="hint" id="count">0 morceau</div></div>
+ <section class="panel">
+  <div class="actions"><button class="btn" id="add">＋ Ajouter de la musique</button><button class="btn secondary" id="clear">Vider la bibliothèque</button><input id="files" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac,.aac" multiple></div>
+  <div class="status" id="status">Les fichiers que tu ajoutes sont copiés dans le stockage de ce navigateur. Tu peux ensuite les écouter hors connexion sur cet appareil.</div>
+  <input id="search" type="search" placeholder="Rechercher un morceau…">
+  <div class="tracklist" id="tracks"><div class="empty">Ta bibliothèque est vide. Ajoute tes premiers morceaux.</div></div>
+ </section>
+ <section class="player">
+  <div class="now" id="now">Aucun morceau sélectionné</div>
+  <div class="controls"><button class="small" id="prev" aria-label="Précédent">⏮</button><button class="btn play" id="toggle" aria-label="Lecture">▶</button><button class="small" id="next" aria-label="Suivant">⏭</button></div>
+  <div class="timeline"><span id="current">0:00</span><input id="seek" type="range" min="0" max="1000" value="0"><span id="duration">0:00</span></div>
+  <audio id="audio" preload="metadata"></audio>
+ </section>
+ <div class="footer">Astuce : garde ce fichier sur ton appareil et ouvre-le dans le même navigateur pour retrouver ta bibliothèque.</div>
+</main>
+<script>
+(()=> {
+ const DB='horsligne-music-v1', STORE='tracks';
+ const $=id=>document.getElementById(id);
+ const audio=$('audio'); let db, tracks=[], current=-1, objectUrl=null;
+ const fmt=s=>{if(!Number.isFinite(s))return '0:00';return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')};
+ function openDB(){return new Promise((resolve,reject)=>{let r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+ function request(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+ async function refresh(){tracks=await request(db.transaction(STORE).objectStore(STORE).getAll());render()}
+ function render(){let q=$('search').value.toLowerCase();let shown=tracks.filter(t=>t.name.toLowerCase().includes(q));$('count').textContent=tracks.length+' morceau'+(tracks.length>1?'x':'');$('tracks').innerHTML='';if(!shown.length){$('tracks').innerHTML='<div class="empty">'+(tracks.length?'Aucun résultat.':'Ta bibliothèque est vide. Ajoute tes premiers morceaux.')+'</div>';return}
+ shown.forEach(t=>{let i=tracks.findIndex(x=>x.id===t.id),el=document.createElement('div');el.className='track'+(i===current?' active':'');let info=document.createElement('div');info.className='trackinfo';let name=document.createElement('div');name.className='trackname';name.textContent=t.name;let meta=document.createElement('div');meta.className='trackmeta';meta.textContent=t.type||'Fichier audio';info.append(name,meta);let play=document.createElement('button');play.className='small';play.textContent=i===current&& !audio.paused?'Ⅱ':'▶';play.onclick=()=>load(i,true);let del=document.createElement('button');del.className='small delete';del.textContent='Supprimer';del.onclick=async()=>{if(current===i){audio.pause();audio.removeAttribute('src');current=-1;$('now').textContent='Aucun morceau sélectionné'}await request(db.transaction(STORE,'readwrite').objectStore(STORE).delete(t.id));await refresh()};el.append(info,play,del);el.onclick=e=>{if(e.target!==play&&e.target!==del)load(i,true)};$('tracks').append(el)})}
+ async function load(i,autoplay){if(i<0||i>=tracks.length)return;current=i;let t=tracks[i];if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(t.blob);audio.src=objectUrl;$('now').textContent=t.name;render();if(autoplay){try{await audio.play();$('toggle').textContent='Ⅱ'}catch(e){$('status').textContent='Appuie sur Lecture pour démarrer ce morceau.'}}}
+ $('add').onclick=()=>$('files').click();
+ $('files').onchange=async e=>{let files=[...e.target.files].filter(f=>f.type.startsWith('audio/')||/\.(mp3|m4a|wav|ogg|flac|aac)$/i.test(f.name));if(!files.length)return;$('status').textContent='Importation en cours…';try{let tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);for(let f of files)store.add({name:f.name.replace(/\.[^.]+$/,''),type:f.type,blob:f,added:Date.now()});tx.oncomplete=async()=>{$('status').textContent=files.length+' fichier(s) ajouté(s). Ils sont enregistrés sur cet appareil.';await refresh()};tx.onerror=()=>{$('status').textContent='Erreur pendant l’enregistrement. Vérifie l’espace disponible.'}}catch(err){$('status').textContent='Impossible d’enregistrer ces fichiers.'}e.target.value=''};
+ $('search').oninput=render;
+ $('toggle').onclick=async()=>{if(current<0){if(tracks.length)await load(0,true);return}if(audio.paused){try{await audio.play()}catch(e){}}else audio.pause();$('toggle').textContent=audio.paused?'▶':'Ⅱ';render()};
+ $('prev').onclick=()=>{if(tracks.length)load((current<=0?tracks.length-1:current-1),true)};
+ $('next').onclick=()=>{if(tracks.length)load((current+1)%tracks.length,true)};
+ audio.onplay=()=>{$('toggle').textContent='Ⅱ';render()};audio.onpause=()=>{$('toggle').textContent='▶';render()};audio.onended=()=>{if(tracks.length)load((current+1)%tracks.length,true)};
+ audio.ontimeupdate=()=>{if(audio.duration){$('seek').value=audio.currentTime/audio.duration*1000;$('current').textContent=fmt(audio.currentTime);$('duration').textContent=fmt(audio.duration)}};
+ $('seek').oninput=()=>{if(audio.duration)audio.currentTime=Number($('seek').value)/1000*audio.duration};
+ $('clear').onclick=async()=>{if(!tracks.length)return;if(!confirm('Supprimer tous les morceaux enregistrés dans Horsligne sur ce navigateur ?'))return;audio.pause();audio.removeAttribute('src');current=-1;if(objectUrl)URL.revokeObjectURL(objectUrl);await request(db.transaction(STORE,'readwrite').objectStore(STORE).clear());$('now').textContent='Aucun morceau sélectionné';$('status').textContent='Bibliothèque vidée.';await refresh()};
+ openDB().then(async d=>{db=d;await refresh();if(navigator.storage?.persist)navigator.storage.persist().then(ok=>{if(ok)$('status').textContent='Stockage protégé contre la suppression automatique du navigateur.'})}).catch(()=>$('status').textContent='Le stockage local est indisponible dans ce navigateur. Essaie Chrome ou Edge.');
+})();
+</script>
+</body></html>
